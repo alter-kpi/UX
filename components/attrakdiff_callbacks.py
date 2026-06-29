@@ -164,21 +164,95 @@ def make_profile(df):
 # PDF GENERATION
 # ============================================================
 
+def _make_portfolio_mpl(scores):
+    """Render portfolio chart with matplotlib (no kaleido/Chromium needed)."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import matplotlib.patches as mpatches
+
+    hq_s = scores.get("HQ-S") or 0
+    hq_i = scores.get("HQ-I") or 0
+    pq   = scores.get("PQ") or 0
+    hq   = (hq_s + hq_i) / 2
+
+    fig, ax = plt.subplots(figsize=(7, 4.2))
+
+    # Quadrant backgrounds
+    ax.axhspan(0, 3, xmin=0.5, xmax=1, color="#e8f5e9", zorder=0)   # Souhaité
+    ax.axhspan(0, 3, xmin=0, xmax=0.5, color="#fff3e0", zorder=0)    # Trop centré soi
+    ax.axhspan(-3, 0, xmin=0.5, xmax=1, color="#fff9c4", zorder=0)   # Orienté tâche
+    ax.axhspan(-3, 0, xmin=0, xmax=0.5, color="#ffebee", zorder=0)   # Inutile
+
+    # Labels
+    ax.text(-1.5, 1.5, "Trop centré soi", ha="center", va="center", fontsize=9, color="#999")
+    ax.text(1.5, 1.5, "Souhaité ✓", ha="center", va="center", fontsize=9, color="#999")
+    ax.text(-1.5, -1.5, "Inutile", ha="center", va="center", fontsize=9, color="#999")
+    ax.text(1.5, -1.5, "Orienté tâche", ha="center", va="center", fontsize=9, color="#999")
+
+    # Axes
+    ax.axhline(0, color="#ccc", linewidth=0.8)
+    ax.axvline(0, color="#ccc", linewidth=0.8)
+
+    # Product point
+    ax.plot(hq, pq, marker="D", markersize=10, color="#e91e63", zorder=5)
+    ax.annotate("Votre produit", (hq, pq), textcoords="offset points",
+                xytext=(10, 10), fontsize=9, color="#e91e63", fontweight="bold")
+
+    ax.set_xlim(-3, 3)
+    ax.set_ylim(-3, 3)
+    ax.set_xlabel("Qualité Hédonique (HQ-S + HQ-I) / 2", fontsize=9)
+    ax.set_ylabel("Qualité Pragmatique (PQ)", fontsize=9)
+    ax.set_title("Diagramme Portfolio", fontsize=11, fontweight="bold")
+    ax.tick_params(labelsize=8)
+
+    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".png")
+    fig.savefig(tmp.name, dpi=100, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    return tmp.name
+
+
+def _make_radar_mpl(scores):
+    """Render radar chart with matplotlib (no kaleido/Chromium needed)."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import numpy as np
+
+    dims = ["PQ", "HQ-S", "HQ-I", "ATT"]
+    colors_map = {"PQ": "#2196F3", "HQ-S": "#4CAF50", "HQ-I": "#FF9800", "ATT": "#E91E63"}
+    values = [scores.get(d, 0) or 0 for d in dims]
+    values += values[:1]  # close the polygon
+
+    angles = np.linspace(0, 2 * np.pi, len(dims), endpoint=False).tolist()
+    angles += angles[:1]
+
+    fig, ax = plt.subplots(figsize=(5, 4), subplot_kw=dict(polar=True))
+    ax.plot(angles, values, "o-", linewidth=2, color="#2196F3")
+    ax.fill(angles, values, alpha=0.15, color="#2196F3")
+
+    ax.set_xticks(angles[:-1])
+    ax.set_xticklabels([DIM_LABELS.get(d, d) for d in dims], fontsize=8)
+    ax.set_ylim(-3, 3)
+    ax.set_yticks([-3, -1.5, 0, 1.5, 3])
+    ax.set_yticklabels(["-3", "-1.5", "0", "1.5", "3"], fontsize=7, color="#999")
+    ax.set_title("Vue Radar", fontsize=11, fontweight="bold", pad=15)
+
+    # Colored dots at each vertex
+    for i, dim in enumerate(dims):
+        ax.plot(angles[i], values[i], "o", markersize=8, color=colors_map[dim], zorder=5)
+
+    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".png")
+    fig.savefig(tmp.name, dpi=100, bbox_inches="tight", facecolor="white")
+    plt.close(fig)
+    return tmp.name
+
+
 def generate_pdf(scores, n_participants, ai_text=""):
     from fpdf import FPDF
 
-    fig_portfolio = make_portfolio(scores)
-    fig_radar     = make_radar(scores)
-
-    def fig_to_tmp(fig, width=700, height=420):
-        img_bytes = fig.to_image(format="png", width=width, height=height, scale=1)
-        tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".png")
-        tmp.write(img_bytes)
-        tmp.close()
-        return tmp.name
-
-    path_portfolio = fig_to_tmp(fig_portfolio, 700, 420)
-    path_radar     = fig_to_tmp(fig_radar, 500, 400)
+    path_portfolio = _make_portfolio_mpl(scores)
+    path_radar     = _make_radar_mpl(scores)
 
     class PDF(FPDF):
         def header(self):
@@ -319,7 +393,8 @@ def generate_pdf(scores, n_participants, ai_text=""):
 
     os.unlink(path_portfolio)
     os.unlink(path_radar)
-    return bytes(pdf.output())
+    pdf_str = pdf.output(dest="S")
+    return pdf_str.encode("latin-1") if isinstance(pdf_str, str) else pdf_str
 
 
 # ============================================================
