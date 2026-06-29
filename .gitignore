@@ -1,2 +1,3 @@
 .env
 lancer_alterux.bat*.pyc
+__pycache__/
