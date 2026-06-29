@@ -1,7 +1,7 @@
 import base64
 import io
 import os
-import tempfile
+
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -164,95 +164,9 @@ def make_profile(df):
 # PDF GENERATION
 # ============================================================
 
-def _make_portfolio_mpl(scores):
-    """Render portfolio chart with matplotlib (no kaleido/Chromium needed)."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    import matplotlib.patches as mpatches
-
-    hq_s = scores.get("HQ-S") or 0
-    hq_i = scores.get("HQ-I") or 0
-    pq   = scores.get("PQ") or 0
-    hq   = (hq_s + hq_i) / 2
-
-    fig, ax = plt.subplots(figsize=(7, 4.2))
-
-    # Quadrant backgrounds
-    ax.axhspan(0, 3, xmin=0.5, xmax=1, color="#e8f5e9", zorder=0)   # Souhaité
-    ax.axhspan(0, 3, xmin=0, xmax=0.5, color="#fff3e0", zorder=0)    # Trop centré soi
-    ax.axhspan(-3, 0, xmin=0.5, xmax=1, color="#fff9c4", zorder=0)   # Orienté tâche
-    ax.axhspan(-3, 0, xmin=0, xmax=0.5, color="#ffebee", zorder=0)   # Inutile
-
-    # Labels
-    ax.text(-1.5, 1.5, "Trop centré soi", ha="center", va="center", fontsize=9, color="#999")
-    ax.text(1.5, 1.5, "Souhaité ✓", ha="center", va="center", fontsize=9, color="#999")
-    ax.text(-1.5, -1.5, "Inutile", ha="center", va="center", fontsize=9, color="#999")
-    ax.text(1.5, -1.5, "Orienté tâche", ha="center", va="center", fontsize=9, color="#999")
-
-    # Axes
-    ax.axhline(0, color="#ccc", linewidth=0.8)
-    ax.axvline(0, color="#ccc", linewidth=0.8)
-
-    # Product point
-    ax.plot(hq, pq, marker="D", markersize=10, color="#e91e63", zorder=5)
-    ax.annotate("Votre produit", (hq, pq), textcoords="offset points",
-                xytext=(10, 10), fontsize=9, color="#e91e63", fontweight="bold")
-
-    ax.set_xlim(-3, 3)
-    ax.set_ylim(-3, 3)
-    ax.set_xlabel("Qualité Hédonique (HQ-S + HQ-I) / 2", fontsize=9)
-    ax.set_ylabel("Qualité Pragmatique (PQ)", fontsize=9)
-    ax.set_title("Diagramme Portfolio", fontsize=11, fontweight="bold")
-    ax.tick_params(labelsize=8)
-
-    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".png")
-    fig.savefig(tmp.name, dpi=100, bbox_inches="tight", facecolor="white")
-    plt.close(fig)
-    return tmp.name
-
-
-def _make_radar_mpl(scores):
-    """Render radar chart with matplotlib (no kaleido/Chromium needed)."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    import numpy as np
-
-    dims = ["PQ", "HQ-S", "HQ-I", "ATT"]
-    colors_map = {"PQ": "#2196F3", "HQ-S": "#4CAF50", "HQ-I": "#FF9800", "ATT": "#E91E63"}
-    values = [scores.get(d, 0) or 0 for d in dims]
-    values += values[:1]  # close the polygon
-
-    angles = np.linspace(0, 2 * np.pi, len(dims), endpoint=False).tolist()
-    angles += angles[:1]
-
-    fig, ax = plt.subplots(figsize=(5, 4), subplot_kw=dict(polar=True))
-    ax.plot(angles, values, "o-", linewidth=2, color="#2196F3")
-    ax.fill(angles, values, alpha=0.15, color="#2196F3")
-
-    ax.set_xticks(angles[:-1])
-    ax.set_xticklabels([DIM_LABELS.get(d, d) for d in dims], fontsize=8)
-    ax.set_ylim(-3, 3)
-    ax.set_yticks([-3, -1.5, 0, 1.5, 3])
-    ax.set_yticklabels(["-3", "-1.5", "0", "1.5", "3"], fontsize=7, color="#999")
-    ax.set_title("Vue Radar", fontsize=11, fontweight="bold", pad=15)
-
-    # Colored dots at each vertex
-    for i, dim in enumerate(dims):
-        ax.plot(angles[i], values[i], "o", markersize=8, color=colors_map[dim], zorder=5)
-
-    tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".png")
-    fig.savefig(tmp.name, dpi=100, bbox_inches="tight", facecolor="white")
-    plt.close(fig)
-    return tmp.name
-
-
 def generate_pdf(scores, n_participants, ai_text=""):
     from fpdf import FPDF
-
-    path_portfolio = _make_portfolio_mpl(scores)
-    path_radar     = _make_radar_mpl(scores)
+    import math
 
     class PDF(FPDF):
         def header(self):
@@ -341,14 +255,136 @@ def generate_pdf(scores, n_participants, ai_text=""):
     pdf.multi_cell(0, 6, f"Zone portfolio : {zone}")
     pdf.ln(4)
 
+    # ── Draw Portfolio directly with fpdf primitives ──
     pdf.set_font("Helvetica", "B", 13)
     pdf.set_text_color(33, 37, 41)
     pdf.cell(0, 8, "Diagramme Portfolio", ln=True)
-    pdf.image(path_portfolio, x=10, w=120)
-    pdf.ln(4)
+    pdf.ln(2)
 
+    # Portfolio dimensions
+    px, py = 15, pdf.get_y()
+    pw, ph = 120, 72  # width, height in mm
+    cx, cy = px + pw / 2, py + ph / 2  # center
+
+    # Quadrant backgrounds
+    pdf.set_draw_color(220, 220, 220)
+    # Top-left: Trop centré soi (orange tint)
+    pdf.set_fill_color(255, 243, 224)
+    pdf.rect(px, py, pw / 2, ph / 2, "F")
+    # Top-right: Souhaité (green tint)
+    pdf.set_fill_color(232, 245, 233)
+    pdf.rect(cx, py, pw / 2, ph / 2, "F")
+    # Bottom-left: Inutile (red tint)
+    pdf.set_fill_color(255, 235, 238)
+    pdf.rect(px, cy, pw / 2, ph / 2, "F")
+    # Bottom-right: Orienté tâche (yellow tint)
+    pdf.set_fill_color(255, 249, 196)
+    pdf.rect(cx, cy, pw / 2, ph / 2, "F")
+
+    # Border
+    pdf.set_draw_color(200, 200, 200)
+    pdf.rect(px, py, pw, ph, "D")
+    # Axes
+    pdf.line(cx, py, cx, py + ph)
+    pdf.line(px, cy, px + pw, cy)
+
+    # Labels
+    pdf.set_font("Helvetica", "", 7)
+    pdf.set_text_color(160, 160, 160)
+    pdf.text(px + pw * 0.15, py + ph * 0.3, "Trop centre soi")
+    pdf.text(cx + pw * 0.08, py + ph * 0.3, "Souhaite")
+    pdf.text(px + pw * 0.2, cy + ph * 0.3, "Inutile")
+    pdf.text(cx + pw * 0.05, cy + ph * 0.3, "Oriente tache")
+
+    # Product point
+    hq_val = ((scores.get("HQ-S") or 0) + (scores.get("HQ-I") or 0)) / 2
+    pq_val = scores.get("PQ") or 0
+    dot_x = cx + (hq_val / 3) * (pw / 2)
+    dot_y = cy - (pq_val / 3) * (ph / 2)
+    pdf.set_fill_color(233, 30, 99)
+    pdf.set_draw_color(233, 30, 99)
+    sz = 2.5
+    # Diamond shape
+    pdf.line(dot_x, dot_y - sz, dot_x + sz, dot_y)
+    pdf.line(dot_x + sz, dot_y, dot_x, dot_y + sz)
+    pdf.line(dot_x, dot_y + sz, dot_x - sz, dot_y)
+    pdf.line(dot_x - sz, dot_y, dot_x, dot_y - sz)
+    pdf.set_font("Helvetica", "B", 7)
+    pdf.set_text_color(233, 30, 99)
+    pdf.text(dot_x + 3, dot_y - 1, "Votre produit")
+
+    # Axis labels
+    pdf.set_font("Helvetica", "", 6)
+    pdf.set_text_color(120, 120, 120)
+    pdf.text(px + pw * 0.2, py + ph + 4, "Qualite Hedonique (HQ-S + HQ-I) / 2")
+    # Tick marks
+    for i, v in enumerate([-3, -2, -1, 0, 1, 2, 3]):
+        tick_x = px + (i / 6) * pw
+        pdf.text(tick_x - 1, py + ph + 2, str(v))
+
+    pdf.set_y(py + ph + 8)
+
+    # ── Draw Radar directly with fpdf primitives ──
+    pdf.set_font("Helvetica", "B", 13)
+    pdf.set_text_color(33, 37, 41)
     pdf.cell(0, 8, "Vue Radar", ln=True)
-    pdf.image(path_radar, x=35, w=90)
+    pdf.ln(2)
+
+    dims_r = ["PQ", "HQ-S", "HQ-I", "ATT"]
+    dim_colors_r = {"PQ": (33, 150, 243), "HQ-S": (76, 175, 80), "HQ-I": (255, 152, 0), "ATT": (233, 30, 99)}
+    vals = [scores.get(d, 0) or 0 for d in dims_r]
+
+    rcx, rcy = 105, pdf.get_y() + 40  # radar center
+    rr = 30  # radius in mm
+    n_dims = len(dims_r)
+
+    # Draw concentric circles
+    pdf.set_draw_color(220, 220, 220)
+    pdf.set_fill_color(240, 240, 250)
+    for ring in [1.0, 0.75, 0.5, 0.25]:
+        r = rr * ring
+        pdf.ellipse(rcx - r, rcy - r, 2 * r, 2 * r, "D")
+
+    # Draw axes and labels
+    angles_r = [math.pi / 2 + i * 2 * math.pi / n_dims for i in range(n_dims)]
+    pdf.set_draw_color(200, 200, 200)
+    for i, ang in enumerate(angles_r):
+        ax_x = rcx + rr * math.cos(ang)
+        ax_y = rcy - rr * math.sin(ang)
+        pdf.line(rcx, rcy, ax_x, ax_y)
+        # Label
+        lbl = DIM_LABELS.get(dims_r[i], dims_r[i])
+        lx = rcx + (rr + 6) * math.cos(ang) - len(lbl) * 0.8
+        ly = rcy - (rr + 6) * math.sin(ang)
+        pdf.set_font("Helvetica", "", 7)
+        pdf.set_text_color(80, 80, 80)
+        pdf.text(lx, ly, lbl)
+
+    # Draw data polygon
+    points = []
+    for i, ang in enumerate(angles_r):
+        v = max(-3, min(3, vals[i]))
+        r_v = (v + 3) / 6 * rr  # map [-3,3] to [0, rr]
+        px_r = rcx + r_v * math.cos(ang)
+        py_r = rcy - r_v * math.sin(ang)
+        points.append((px_r, py_r))
+
+    # Fill polygon (light blue)
+    pdf.set_fill_color(33, 150, 243)
+    pdf.set_draw_color(33, 150, 243)
+    # Draw polygon outline
+    for i in range(n_dims):
+        j = (i + 1) % n_dims
+        pdf.line(points[i][0], points[i][1], points[j][0], points[j][1])
+
+    # Draw colored dots at vertices
+    for i, dim in enumerate(dims_r):
+        r, g, b = dim_colors_r[dim]
+        pdf.set_fill_color(r, g, b)
+        dot_sz = 1.5
+        pdf.ellipse(points[i][0] - dot_sz, points[i][1] - dot_sz, 2 * dot_sz, 2 * dot_sz, "F")
+
+    pdf.set_y(rcy + rr + 10)
     pdf.ln(4)
 
     pdf.add_page()
@@ -391,8 +427,6 @@ def generate_pdf(scores, n_participants, ai_text=""):
             else:
                 pdf.multi_cell(0, 5, line)
 
-    os.unlink(path_portfolio)
-    os.unlink(path_radar)
     pdf_str = pdf.output(dest="S")
     return pdf_str.encode("latin-1") if isinstance(pdf_str, str) else pdf_str
 
