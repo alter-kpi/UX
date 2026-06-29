@@ -171,7 +171,7 @@ def generate_pdf(scores, n_participants, ai_text=""):
     fig_radar     = make_radar(scores)
 
     def fig_to_tmp(fig, width=700, height=420):
-        img_bytes = fig.to_image(format="png", width=width, height=height, scale=2)
+        img_bytes = fig.to_image(format="png", width=width, height=height, scale=1)
         tmp = tempfile.NamedTemporaryFile(delete=False, suffix=".png")
         tmp.write(img_bytes)
         tmp.close()
@@ -587,7 +587,15 @@ Format : uniquement #### pour les titres, pas d'emojis, pas de tableaux.
         n_part  = store.get("n", 0)
         ai_text = store.get("ai_text", "")
 
-        pdf_bytes = generate_pdf(scores, n_part, ai_text=ai_text)
+        try:
+            pdf_bytes = generate_pdf(scores, n_part, ai_text=ai_text)
+        except Exception as e:
+            error_msg = html.Div([
+                html.I(className="bi bi-exclamation-triangle-fill me-2"),
+                html.Span(f"Erreur lors de la génération du PDF : {e}"),
+            ], className="text-danger text-center mt-4")
+            return error_msg, ""
+
         b64 = base64.b64encode(pdf_bytes).decode("utf-8")
 
         iframe = html.Iframe(
