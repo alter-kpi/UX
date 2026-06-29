@@ -612,3 +612,66 @@ Format : uniquement #### pour les titres, pas d'emojis, pas de tableaux.
     )
     def generate_ai_hidden(n, store):
         return no_update, no_update
+
+    # ── 9. Onglet Détails — DataTable ─────────────────────────
+    @app.callback(
+        Output("attrakdiff-data-preview", "children"),
+        Input("attrakdiff-store", "data"),
+    )
+    def show_details(store):
+        if not store or not store.get("df_json"):
+            return html.P(
+                "Importez un fichier ou chargez l'exemple pour afficher les données.",
+                className="text-muted text-center mt-4",
+            )
+
+        from dash import dash_table
+
+        df = pd.read_json(store["df_json"])
+        item_cols = [f"item_{i}" for i in range(1, 29)]
+        existing = [c for c in item_cols if c in df.columns]
+        other_cols = [c for c in df.columns if c not in existing]
+        display_cols = other_cols + existing
+        display_df = df[display_cols].copy()
+
+        # Renommer item_X → paire d'adjectifs pour lisibilité
+        rename_map = {}
+        for item_id, left, right, dim in ATTRAKDIFF_ITEMS:
+            col = f"item_{item_id}"
+            if col in display_df.columns:
+                rename_map[col] = f"Q{item_id} ({dim})"
+        display_df = display_df.rename(columns=rename_map)
+
+        return dash_table.DataTable(
+            data=display_df.to_dict("records"),
+            columns=[{"name": c, "id": c} for c in display_df.columns],
+            filter_action="native",
+            sort_action="native",
+            style_table={
+                "overflowY": "auto",
+                "overflowX": "auto",
+                "height": "75vh",
+                "border": "none",
+            },
+            style_cell={
+                "textAlign": "center",
+                "fontSize": "13px",
+                "padding": "6px",
+                "border": "none",
+                "minWidth": "60px",
+            },
+            style_header={
+                "backgroundColor": "#2c3e50",
+                "color": "white",
+                "fontWeight": "bold",
+                "border": "none",
+            },
+            style_data_conditional=[
+                {
+                    "if": {"state": "active"},
+                    "backgroundColor": "#f8f9fa",
+                    "border": "none",
+                }
+            ],
+            page_size=25,
+        )
