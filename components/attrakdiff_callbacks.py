@@ -5,18 +5,12 @@ import os
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
-import plotly.io as pio
-import plotly as _plotly
 from datetime import datetime
 from dash import Input, Output, State, html, dcc, callback_context, no_update
 import dash_bootstrap_components as dbc
 
 from components.attrakdiff_layout import ATTRAKDIFF_ITEMS, DIM_COLORS, DIM_LABELS
 
-# Fix kaleido — initialisation au niveau module
-_plotlyjs = os.path.join(os.path.dirname(_plotly.__file__), 'package_data', 'plotly.min.js')
-if os.path.exists(_plotlyjs):
-    pio.kaleido.scope.plotlyjs = _plotlyjs
 
 
 # ============================================================
